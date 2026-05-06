@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>樂活長照 - 積分兌換系統</title>
+    <!-- PWA settings -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#2d6a4f">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌿</text></svg>">
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+    </style>
+    
+    <!-- Load CDNs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <!-- Load language dictionary first -->
+    <script src="i18n.js?v=4"></script>
+</head>
+<body>
+    <!-- Global Data Loading Overlay -->
+    <div id="data-loading-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.9); z-index: 9999; flex-direction: column; justify-content: center; align-items: center; text-align: center;">
+        <div style="font-size: 3rem; animation: spin 2s linear infinite;">🔄</div>
+        <h2 style="margin-top: 1rem; color: var(--primary-dark);" data-i18n="dataSyncing">資料同步中...</h2>
+        <p style="color: var(--primary);" data-i18n="pleaseWaitCloud">請稍候，正在連線至雲端資料庫</p>
+    </div>
+
+    <!-- Login Overlay -->
+    <div id="login-overlay" class="login-overlay active">
+        <div class="login-box">
+            <h1 class="mb-4"><span id="display-app-title" data-i18n="appTitle">🌿 樂活長照</span></h1>
+            
+            <div class="form-group">
+                <label data-i18n="langLabel">語言</label>
+                <select id="login-lang-select" onchange="app.ui.changeLanguage(this.value)">
+                    <option value="zh-TW">繁體中文 (Traditional Chinese)</option>
+                    <option value="en">English (英文)</option>
+                    <option value="vi">Tiếng Việt (越南文)</option>
+                    <option value="id">Bahasa Indonesia (印尼文)</option>
+                    <option value="tl">Tagalog (菲律賓文)</option>
+                    <option value="ja">日本語 (日文)</option>
+                </select>
+            </div>
+
+            <h2 data-i18n="loginTitle">系統登入</h2>
+            <div class="form-group">
+                <input type="text" id="login-username" placeholder="帳號" data-i18n="usernamePlaceholder" onkeydown="if(event.key==='Enter') document.getElementById('login-password').focus()">
+            </div>
+            <div class="form-group">
+                <input type="password" id="login-password" placeholder="密碼" data-i18n="passwordPlaceholder" onkeydown="if(event.key==='Enter') app.logic.login()">
+            </div>
+            
+            <button class="btn btn-primary w-100 mb-4" onclick="app.logic.login()" data-i18n="loginBtn">登入</button>
+        </div>
+    </div>
+
+    <div class="app-container" id="app-main" style="display:none;">
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar">
+            <div class="sidebar-header">
+                <h2 id="sidebar-app-title" data-i18n="appTitle">🌿 樂活長照</h2>
+                <p data-i18n="appSubtitle">積分兌換系統</p>
+            </div>
+            
+            <div id="sync-banner" style="text-align:center; padding: 0.5rem; background: var(--danger); color: white; font-weight: bold; font-size: 0.9rem;" data-i18n="localMode">
+                ⚠️ 單機模式 (未連動)
+            </div>
+
+            <div style="padding: 1rem; text-align: center; border-bottom: 1px solid var(--primary-light);">
+                <small>目前登入:</small><br>
+                <strong id="sidebar-username">Admin</strong>
+            </div>
+
+            <ul class="nav-links">
+                <li><button class="nav-btn active" data-target="section-elders"><span data-i18n="navElders">👥 長者管理</span></button></li>
+                <li><button class="nav-btn" data-target="section-activities"><span data-i18n="navActivities">🌟 活動給點</span></button></li>
+                <li class="req-nurse"><button class="nav-btn" data-target="section-rewards"><span data-i18n="navRewards">🎁 獎品兌換</span></button></li>
+                <li class="req-nurse"><button class="nav-btn" data-target="section-history"><span data-i18n="navHistory">📝 歷史紀錄</span></button></li>
+                <li class="req-nurse"><button class="nav-btn" data-target="section-stats"><span data-i18n="navStats">📊 統計報表</span></button></li>
+                
+                <li class="req-manager"><button class="nav-btn" data-target="section-users"><span data-i18n="manageUsersBtn">👥 帳號管理</span></button></li>
+                <li><button class="nav-btn" data-target="section-settings"><span data-i18n="navSettings">⚙️ 系統設定</span></button></li>
+                
+                <li><button class="nav-btn" onclick="app.ui.showIntro()"><span data-i18n="navIntro">📱 操作教學</span></button></li>
+                <li><button class="nav-btn" onclick="app.logic.logout()">🚪 登出 / Logout</button></li>
+            </ul>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            
+            <!-- Section: Elders -->
+            <section id="section-elders" class="page-section active">
+                <div class="section-header">
+                    <h1 data-i18n="navElders">👥 長者管理</h1>
+                    <div>
+                        <button class="btn btn-primary" onclick="app.ui.openModal('modal-elder')" data-i18n="addElderBtn">+ 新增長者</button>
+                    </div>
+                </div>
+                <!-- Points Transfer Shortcut -->
+                <div class="mb-4 req-nurse">
+                    <button class="btn btn-secondary" onclick="app.ui.openTransferModal()" data-i18n="navTransfer">🔄 積分轉移</button>
+                </div>
+                
+                <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap; margin-bottom: 1.5rem;">
+                    <div class="form-group" style="max-width: 300px; margin-bottom: 0; flex: 1;">
+                        <select id="filter-floor" onchange="app.ui.renderElders()">
+                            <option value="ALL">顯示所有樓層</option>
+                            <!-- Floors injected dynamically -->
+                        </select>
+                    </div>
+                    <div id="floor-stats" style="background: white; padding: 10px 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); font-weight: bold; color: var(--primary-dark); border: 1px solid var(--primary-light);">
+                        🛏️ <span data-i18n="totalBeds">總床數</span>: <span id="stat-total-beds" style="color:var(--primary);">0</span> | 
+                        🏢 <span data-i18n="floorBeds">此樓層床數</span>: <span id="stat-floor-beds" style="color:var(--primary);">0</span>
+                    </div>
+                </div>
+
+                <div class="card-grid" id="elders-list">
+                    <!-- Elder cards injected here -->
+                </div>
+            </section>
+
+            <!-- Section: Activities -->
+            <section id="section-activities" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="navActivities">🌟 活動給點</h1>
+                    <button class="btn btn-primary" onclick="app.ui.openModal('modal-activity')">+ 新增</button>
+                </div>
+                <div class="card-grid" id="activities-list"></div>
+            </section>
+
+            <!-- Section: Rewards -->
+            <section id="section-rewards" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="navRewards">🎁 獎品兌換</h1>
+                    <button class="btn btn-primary req-nurse" onclick="app.ui.openModal('modal-reward')">+ 新增</button>
+                </div>
+                <div class="card-grid" id="rewards-list"></div>
+            </section>
+
+            <!-- Section: History -->
+            <section id="section-history" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="navHistory">📝 歷史紀錄</h1>
+                    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="filterFloor">過濾樓層</label>
+                            <select id="history-floor-filter" class="form-group" style="margin-bottom:0; padding:0.5rem;" onchange="app.ui.updateElderDropdowns()">
+                                <option value="ALL" data-i18n="allFloors">所有樓層</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="selectElder">選擇長者</label>
+                            <select id="history-elder-filter" class="form-group" style="margin-bottom:0; padding:0.5rem;" onchange="app.ui.renderHistory()">
+                                <option value="ALL" data-i18n="allElders">全部長者</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="startTime">開始時間</label>
+                            <input type="datetime-local" id="export-start-time" class="form-group" style="margin-bottom:0; padding:0.5rem;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="endTime">結束時間</label>
+                            <input type="datetime-local" id="export-end-time" class="form-group" style="margin-bottom:0; padding:0.5rem;">
+                        </div>
+                        <button class="btn btn-success" onclick="app.logic.exportCSV()" data-i18n="exportBtn">📥 下載指定時段報表</button>
+                    </div>
+                </div>
+                <div class="table-container" style="overflow-x: auto;">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th data-i18n="colTime">時間</th>
+                                <th data-i18n="colElder">長者</th>
+                                <th data-i18n="colType">類型</th>
+                                <th data-i18n="colItem">項目</th>
+                                <th data-i18n="colPoints">積分</th>
+                                <th data-i18n="colOperator">操作員</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-list"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Section: Stats -->
+            <section id="section-stats" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="navStats">📊 統計報表</h1>
+                    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="filterFloor">過濾樓層</label>
+                            <select id="stats-floor-filter" class="form-group" style="margin-bottom:0; padding:0.5rem;" onchange="app.ui.updateElderDropdowns()">
+                                <option value="ALL" data-i18n="allFloors">所有樓層</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.9rem; margin-bottom:5px;" data-i18n="selectElder">選擇長者</label>
+                            <select id="stats-elder-filter" class="form-group" style="margin-bottom:0; padding:0.5rem;" onchange="app.logic.generateStats()">
+                                <option value="ALL" data-i18n="allElders">全部長者</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-grid">
+                    <div class="card stats-card daily-stats" style="cursor: pointer;" onclick="app.ui.openChartModal('daily')">
+                        <h3 data-i18n="dailyStats">📅 每日統計 (今日 vs 昨日)</h3>
+                        <div id="daily-stats-content"></div>
+                        <p class="stats-hint">👉 點擊查看圖表</p>
+                    </div>
+                    <div class="card stats-card monthly-stats" style="cursor: pointer;" onclick="app.ui.openChartModal('monthly')">
+                        <h3 data-i18n="monthlyStats">📆 每月統計 (本月 vs 上月)</h3>
+                        <div id="monthly-stats-content"></div>
+                        <p class="stats-hint">👉 點擊查看圖表</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section: Users Management (Admin Only) -->
+            <section id="section-users" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="manageUsersBtn">👥 帳號管理</h1>
+                    <button class="btn btn-primary" onclick="app.ui.openModal('modal-user')" data-i18n="addUserBtn">+ 新增帳號</button>
+                </div>
+                <div class="table-container" style="overflow-x: auto;">
+                    <table class="history-table">
+                        <thead>
+                            <tr>
+                                <th data-i18n="colUsername">帳號</th>
+                                <th data-i18n="colPassword">密碼</th>
+                                <th data-i18n="colRole">權限</th>
+                                <th data-i18n="colAction">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-list"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Section: Settings -->
+            <section id="section-settings" class="page-section">
+                <div class="section-header">
+                    <h1 data-i18n="navSettings">⚙️ 系統設定</h1>
+                </div>
+                <div class="card">
+                    <h3 data-i18n="personalSettings">個人設定</h3>
+                    <div class="form-group">
+                        <label data-i18n="changeMyNameLabel">更改自己的名字 / Change My Name</label>
+                        <div style="display:flex; gap:10px;">
+                            <input type="text" id="setting-my-name" placeholder="輸入新名字 / New Name" data-i18n="newNamePlaceholder">
+                            <button class="btn btn-primary" onclick="app.logic.changeMyName()" data-i18n="updateBtn">更新</button>
+                        </div>
+                    </div>
+                    <hr class="mb-4">
+                    <div class="form-group req-manager">
+                        <button class="btn btn-success w-100" style="margin-bottom: 5px;" onclick="app.logic.downloadBackup()" data-i18n="downloadBackupBtn">💾 下載全系統備份</button>
+                        <input type="file" id="backup-upload" accept=".json" style="display:none;" onchange="app.logic.restoreBackup(event)">
+                        <button class="btn btn-danger w-100" onclick="document.getElementById('backup-upload').click()" data-i18n="restoreBackupBtn">📤 從備份檔還原全系統</button>
+                        <small style="display:block; margin-top:5px; color:var(--text-light);" data-i18n="backupHint">* 備份會下載為 JSON 檔案，需要時可點擊紅色按鈕上傳還原</small>
+                    </div>
+                    <hr class="mb-4">
+                    <h3>系統個人化設置</h3>
+                    <div class="form-group req-manager">
+                        <label data-i18n="instName">系統/機構名稱</label>
+                        <input type="text" id="custom-app-name" placeholder="預設: 🌿 樂活長照" onchange="app.ui.changeAppName(this.value)">
+                    </div>
+                    <div class="form-group">
+                        <label data-i18n="langLabel">語言</label>
+                        <select id="main-lang-select" onchange="app.ui.changeLanguage(this.value)">
+                            <option value="zh-TW">繁體中文</option>
+                            <option value="en">English</option>
+                            <option value="vi">Tiếng Việt</option>
+                            <option value="id">Bahasa Indonesia</option>
+                            <option value="tl">Tagalog</option>
+                            <option value="ja">日本語</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label data-i18n="themeColorLabel">主題顏色</label>
+                        <input type="color" id="theme-color-picker" value="#2d6a4f" onchange="app.ui.changeThemeColor(this.value)" style="height: 50px;">
+                    </div>
+                    <div class="form-group">
+                        <label data-i18n="fontSizeLabel">字體大小</label>
+                        <select id="font-size-select" onchange="app.ui.changeFontSize(this.value)">
+                            <option value="16px">一般 (Normal)</option>
+                            <option value="18px">偏大 (Large) - 預設</option>
+                            <option value="22px">特大 (Extra Large)</option>
+                            <option value="26px">超大 (Huge)</option>
+                        </select>
+                    </div>
+                    </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Modals -->
+
+    <!-- Intro Modal -->
+    <div id="intro-modal" class="modal">
+        <div class="modal-content" style="max-width: 700px; width: 95%;">
+            <h2 data-i18n="introTitle">📱 系統操作教學與簡介</h2>
+            
+            <!-- 圖解教學區塊 -->
+            <div class="intro-visuals" style="display: flex; gap: 15px; overflow-x: auto; padding-bottom: 15px; margin-bottom: 15px;">
+                <div style="flex: 0 0 220px; display: flex; flex-direction: column; align-items: center;">
+                    <img src="assets/add_elder_ui.png" alt="Add Elder UI" style="width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                    <p data-i18n="introImg1" style="text-align: center; font-size: 0.9rem; margin-top: 10px; color: var(--primary-dark); font-weight: bold;">1. 長者管理面板</p>
+                </div>
+                <div style="flex: 0 0 220px; display: flex; flex-direction: column; align-items: center;">
+                    <img src="assets/activity_points_ui.png" alt="Activity Points UI" style="width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                    <p data-i18n="introImg2" style="text-align: center; font-size: 0.9rem; margin-top: 10px; color: var(--primary-dark); font-weight: bold;">2. 動態計點設定</p>
+                </div>
+                <div style="flex: 0 0 220px; display: flex; flex-direction: column; align-items: center;">
+                    <img src="assets/analytics_stats_ui.png" alt="Analytics Stats UI" style="width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                    <p data-i18n="introImg3" style="text-align: center; font-size: 0.9rem; margin-top: 10px; color: var(--primary-dark); font-weight: bold;">3. 統計圖表分析</p>
+                </div>
+            </div>
+
+            <div class="intro-steps" style="line-height:1.8;">
+                <p data-i18n="introStep1">第一步：前往「長者管理」新增名單，輸入姓名、樓層與床號。</p>
+                <p data-i18n="introStep2">第二步：前往活動與獎品區建立分數清單。</p>
+                <p data-i18n="introStep3">第三步：給予分數或兌換時，系統會自動記錄您的帳號名稱，無需手動輸入。</p>
+                <p data-i18n="introStep4">第四步：前往「歷史紀錄」可以設定時間區段來下載 Excel 報表。</p>
+                <p data-i18n="introStep5">第五步：若有設定 Firebase 雲端金鑰，所有資料會在各裝置間即時連動！</p>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-primary" onclick="app.ui.closeModal('intro-modal')" data-i18n="btnConfirm">確認</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Elder Vouchers Modal -->
+    <div id="modal-elder-vouchers" class="modal">
+        <div class="modal-content" style="max-width: 600px; width: 95%;">
+            <h2 id="elder-vouchers-title">待領取獎品</h2>
+            <div id="elder-vouchers-list" style="margin-bottom: 1rem; max-height: 400px; overflow-y: auto;">
+                <!-- Vouchers injected here -->
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-elder-vouchers')" data-i18n="btnCancel">關閉</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Elder Modal -->
+    <div id="modal-elder" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="addElderBtn">新增長者</h2>
+            <div class="form-group">
+                <label data-i18n="elderName">長者姓名</label>
+                <input type="text" id="elder-name" placeholder="Name">
+            </div>
+            <div class="form-group">
+                <label data-i18n="elderFloor">樓層</label>
+                <select id="elder-floor-select" onchange="if(this.value==='OTHER'){document.getElementById('elder-floor-custom').style.display='block';}else{document.getElementById('elder-floor-custom').style.display='none';}">
+                    <option value="A棟1樓" data-i18n="floorA1">A棟1樓</option>
+                    <option value="A棟2樓" data-i18n="floorA2">A棟2樓</option>
+                    <option value="B棟1樓" data-i18n="floorB1">B棟1樓</option>
+                    <option value="OTHER" data-i18n="floorOther">其他 (手動輸入)</option>
+                </select>
+                <input type="text" id="elder-floor-custom" style="display:none; margin-top:5px;" placeholder="請輸入樓層" data-i18n="enterFloorPlaceholder">
+            </div>
+            <div class="form-group">
+                <label data-i18n="elderBed">床位號碼</label>
+                <input type="text" id="elder-bed" placeholder="例如: A01">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-elder')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" onclick="app.logic.addElder()" data-i18n="btnSave">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Points Transfer Modal -->
+    <div id="modal-transfer" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="navTransfer">積分轉移 (跨樓層/換床位)</h2>
+            <div class="form-group">
+                <label data-i18n="transferFrom">轉出長者</label>
+                <select id="transfer-from-floor" onchange="app.ui.openTransferModal(true)" style="margin-bottom: 5px;"><option value="ALL" data-i18n="allFloors">所有樓層</option></select>
+                <select id="transfer-from-select"></select>
+            </div>
+            <div class="form-group">
+                <label data-i18n="transferTo">轉入長者</label>
+                <select id="transfer-to-floor" onchange="app.ui.openTransferModal(true)" style="margin-bottom: 5px;"><option value="ALL" data-i18n="allFloors">所有樓層</option></select>
+                <select id="transfer-to-select"></select>
+            </div>
+            <div class="form-group">
+                <label data-i18n="transferPoints">轉移點數</label>
+                <input type="number" id="transfer-points" min="1">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-transfer')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" onclick="app.logic.performTransfer()" data-i18n="btnConfirm">確認</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Activity Modal -->
+    <div id="modal-activity" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="modalAddActivity">新增活動</h2>
+            <div class="form-group">
+                <label data-i18n="activityName">活動名稱</label>
+                <input type="text" id="activity-name">
+            </div>
+            <div class="form-group">
+                <label data-i18n="activityMode">計點模式</label>
+                <select id="activity-mode" onchange="document.getElementById('activity-points-group').style.display = this.value === 'fixed' ? 'block' : 'none'">
+                    <option value="dynamic" data-i18n="modeDynamic">動態計點</option>
+                    <option value="fixed" data-i18n="modeFixed">固定計點</option>
+                </select>
+            </div>
+            <div class="form-group" id="activity-points-group" style="display:none;">
+                <label data-i18n="colPoints">給予積分 Points</label>
+                <input type="number" id="activity-points" min="1" value="1">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-activity')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" onclick="app.logic.addActivity()" data-i18n="btnSave">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reward Modal -->
+    <div id="modal-reward" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="modalAddReward">新增獎品</h2>
+            <div class="form-group">
+                <label data-i18n="rewardName">獎品名稱</label>
+                <input type="text" id="reward-name">
+            </div>
+            <div class="form-group">
+                <label data-i18n="rewardCost">所需積分</label>
+                <input type="number" id="reward-points" min="1">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-reward')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" onclick="app.logic.addReward()" data-i18n="btnSave">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Modal (Give points or Redeem) -->
+    <div id="modal-action" class="modal">
+        <div class="modal-content">
+            <h2 id="action-title">執行動作 Action</h2>
+            <p id="action-desc" class="mb-4">...</p>
+            <div class="form-group">
+                <label data-i18n="filterFloorLabel">1. 過濾樓層</label>
+                <select id="action-floor-filter" onchange="app.ui.filterActionElders()"></select>
+            </div>
+            <div class="form-group">
+                <label data-i18n="selectElderLabel">2. 選擇長者</label>
+                <div style="display:flex; gap: 10px; margin-bottom: 10px;">
+                    <button class="btn btn-secondary btn-sm" onclick="app.ui.selectAllActionElders(true)">全選</button>
+                    <button class="btn btn-secondary btn-sm" onclick="app.ui.selectAllActionElders(false)">全不選</button>
+                </div>
+                <div id="action-elder-checkboxes" style="max-height: 200px; overflow-y: auto; border: 1px solid var(--primary-light); border-radius: 8px; padding: 10px;">
+                </div>
+            </div>
+            <p id="action-attendance-text" style="color:var(--primary); font-weight:bold; margin-bottom:1rem; display:none;"></p>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-action')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" id="action-confirm-btn" data-i18n="btnConfirm">確認</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- User Management Modal -->
+    <div id="modal-user" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="addUserBtn">新增帳號</h2>
+            <div class="form-group">
+                <label data-i18n="colUsername">帳號</label>
+                <input type="text" id="user-username">
+            </div>
+            <div class="form-group">
+                <label data-i18n="colPassword">密碼</label>
+                <input type="password" id="user-password">
+            </div>
+            <div class="form-group">
+                <label data-i18n="colRole">權限</label>
+                <select id="user-role">
+                    <option value="caregiver" data-i18n="userRoleCaregiver">照服員</option>
+                    <option value="nurse" data-i18n="userRoleNurse">護理師</option>
+                    <option value="manager" data-i18n="userRoleManager">主管</option>
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="app.ui.closeModal('modal-user')" data-i18n="btnCancel">取消</button>
+                <button class="btn btn-primary" onclick="app.logic.addUser()" data-i18n="btnSave">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chart Modal -->
+    <div id="modal-chart" class="modal">
+        <div class="modal-content" style="max-width: 800px; width: 95%;">
+            <h2 id="chart-title">統計圖表</h2>
+            <canvas id="statsChart" width="400" height="200"></canvas>
+            <div class="modal-actions">
+                <button class="btn btn-primary" onclick="app.ui.closeModal('modal-chart')" data-i18n="btnCancel">關閉</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">訊息提示</div>
+
+    <script src="app.js"></script>
+    <script>
+        // Register Service Worker for PWA
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').then(registration => {
+                    console.log('SW registered');
+                }).catch(err => {
+                    console.log('SW failed', err);
+                });
+            });
+        }
+    </script>
+</body>
+</html>

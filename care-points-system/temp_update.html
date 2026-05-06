@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>更新資料中...</title>
+</head>
+<body>
+    <h2>正在更新 105-3 張嘉男 的 5/4 出席紀錄...</h2>
+    <p id="status">處理中...</p>
+    <script>
+        const dbUrl = 'https://care-points-148d0-default-rtdb.asia-southeast1.firebasedatabase.app/carePointsDataV3/elders.json';
+        
+        fetch(dbUrl)
+            .then(res => res.json())
+            .then(elders => {
+                let targetId = null;
+                for (const id in elders) {
+                    if (elders[id] && elders[id].name && elders[id].name.includes('張嘉男')) {
+                        targetId = id;
+                        break;
+                    }
+                }
+                
+                if (targetId) {
+                    const patchUrl = `https://care-points-148d0-default-rtdb.asia-southeast1.firebasedatabase.app/carePointsDataV3/elders/${targetId}/attendance.json`;
+                    return fetch(patchUrl, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ "2026-05-04": true })
+                    }).then(res => res.json()).then(() => {
+                        document.getElementById('status').innerText = '✅ 更新成功！已經幫 105-3 張嘉男 補上 5/4 的出席紀錄。您可以關閉這個網頁並回到系統了。';
+                        document.getElementById('status').style.color = 'green';
+                    });
+                } else {
+                    document.getElementById('status').innerText = '❌ 找不到叫做「張嘉男」的長輩資料。';
+                    document.getElementById('status').style.color = 'red';
+                }
+            })
+            .catch(err => {
+                document.getElementById('status').innerText = '❌ 發生錯誤: ' + err.message;
+                document.getElementById('status').style.color = 'red';
+            });
+    </script>
+</body>
+</html>

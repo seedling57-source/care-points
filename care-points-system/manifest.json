@@ -1,0 +1,21 @@
+{
+    "name": "樂活長照積分兌換系統",
+    "short_name": "樂活長照",
+    "description": "長照機構長者活動積分與兌換系統",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "background_color": "#f7fdf9",
+    "theme_color": "#2d6a4f",
+    "icons": [
+        {
+            "src": "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌿</text></svg>",
+            "sizes": "192x192",
+            "type": "image/svg+xml"
+        },
+        {
+            "src": "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌿</text></svg>",
+            "sizes": "512x512",
+            "type": "image/svg+xml"
+        }
+    ]
+}

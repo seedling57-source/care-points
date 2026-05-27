@@ -61,11 +61,26 @@ function initFirebase() {
                 state[col] = data ? Object.values(data) : [];
                 
                 if (col === 'users') {
-                    const hasManager = state.users.some(u => u.role === 'manager');
+                    const hasManager = state.users.some(u => u.role === 'manager' || u.role === 'admin');
                     if (!hasManager) {
                         state.users.push(defaultUsers[0]);
                         // 確保管理員被寫入雲端，防止後續覆蓋
                         dbRef.child(`users/${defaultUsers[0].id}`).set(defaultUsers[0]);
+                    }
+                    
+                    // Auto-fix admin roles that might still be 'admin' in Firebase
+                    let roleFixed = false;
+                    state.users.forEach(u => {
+                        if (u.role === 'admin') {
+                            u.role = 'manager';
+                            roleFixed = true;
+                            dbRef.child(`users/${u.id}/role`).set('manager');
+                        }
+                    });
+                    if (roleFixed && currentUser && currentUser.role === 'admin') {
+                        currentUser.role = 'manager';
+                        sessionStorage.setItem('currentUser', JSON.stringify(currentUser));
+                        if (typeof ui !== 'undefined' && ui.applyPermissions) ui.applyPermissions();
                     }
                 }
                 
@@ -112,8 +127,12 @@ function saveStateLocal() {
 // Helper for atomic updates
 function cloudUpdate(updates) {
     if (isCloud && dbRef) {
-        dbRef.update(updates);
+        return dbRef.update(updates).catch(e => {
+            console.error("Firebase update failed:", e);
+            alert("雲端更新失敗: " + e.message);
+        });
     }
+    return Promise.resolve();
 }
 
 function generateId() {
@@ -276,7 +295,7 @@ const ui = {
 
     applyPermissions() {
         let roleName = '';
-        if (currentUser.role === 'manager') roleName = t('userRoleManager');
+        if (currentUser.role === 'manager' || currentUser.role === 'admin') roleName = t('userRoleManager');
         else if (currentUser.role === 'nurse') roleName = t('userRoleNurse');
         else roleName = t('userRoleCaregiver');
 
@@ -286,7 +305,7 @@ const ui = {
         const reqManager = document.querySelectorAll('.req-manager');
         const reqNurse = document.querySelectorAll('.req-nurse');
         
-        if (currentUser.role === 'manager') {
+        if (currentUser.role === 'manager' || currentUser.role === 'admin') {
             reqManager.forEach(el => el.style.display = '');
             reqNurse.forEach(el => el.style.display = '');
         } else if (currentUser.role === 'nurse') {
@@ -545,7 +564,7 @@ const ui = {
                     <p>${t('currentPoints')}</p>
                     <div class="points">${elder.points}</div>
                     ${voucherBtn}
-                    <div class="card-actions req-manager" style="${currentUser && currentUser.role !== 'manager' ? 'display:none;' : ''}; margin-top:10px;">
+                    <div class="card-actions req-manager" style="${currentUser && (currentUser.role !== 'manager' && currentUser.role !== 'admin') ? 'display:none;' : ''}; margin-top:10px;">
                         <button class="btn btn-danger" onclick="app.logic.deleteElder('${elder.id}')">${t('deleteBtn')}</button>
                     </div>
                 </div>
@@ -569,7 +588,7 @@ const ui = {
                     <div class="points point-up" style="font-size:1.2rem;">${pointsDisplay}</div>
                     <div class="card-actions">
                         <button class="btn btn-primary" onclick="app.logic.triggerAction('give', '${activity.id}')">${t('givePointsBtn')}</button>
-                        <button class="btn btn-secondary req-manager" onclick="app.logic.deleteActivity('${activity.id}')" style="${currentUser && currentUser.role !== 'manager' ? 'display:none;' : ''}">${t('deleteBtn')}</button>
+                        <button class="btn btn-secondary req-manager" onclick="app.logic.deleteActivity('${activity.id}')" style="${currentUser && (currentUser.role !== 'manager' && currentUser.role !== 'admin') ? 'display:none;' : ''}">${t('deleteBtn')}</button>
                     </div>
                 </div>
             `;
@@ -586,7 +605,7 @@ const ui = {
                     <div class="points point-down">-${reward.points}</div>
                     <div class="card-actions">
                         <button class="btn btn-success" onclick="app.logic.triggerAction('redeem', '${reward.id}')">${t('redeemBtn')}</button>
-                        <button class="btn btn-secondary req-manager" onclick="app.logic.deleteReward('${reward.id}')" style="${currentUser && currentUser.role !== 'manager' ? 'display:none;' : ''}">${t('deleteBtn')}</button>
+                        <button class="btn btn-secondary req-manager" onclick="app.logic.deleteReward('${reward.id}')" style="${currentUser && (currentUser.role !== 'manager' && currentUser.role !== 'admin') ? 'display:none;' : ''}">${t('deleteBtn')}</button>
                     </div>
                 </div>
             `;
@@ -837,13 +856,13 @@ const logic = {
 
     deleteUser(id) {
         if(confirm('確定刪除此帳號? / Delete user?')) {
+            state.users = state.users.filter(u => u.id !== id);
             if (isCloud) {
                 cloudUpdate({ [`users/${id}`]: null });
             } else {
-                state.users = state.users.filter(u => u.id !== id);
                 saveStateLocal();
-                ui.renderUsers();
             }
+            ui.renderUsers();
         }
     },
 
@@ -878,13 +897,14 @@ const logic = {
 
     deleteElder(id) {
         if (confirm('確定刪除？ / Delete?')) {
+            state.elders = state.elders.filter(e => e.id !== id);
             if (isCloud) {
                 cloudUpdate({ [`elders/${id}`]: null });
             } else {
-                state.elders = state.elders.filter(e => e.id !== id);
                 saveStateLocal();
-                ui.renderElders();
             }
+            ui.renderElders();
+            ui.updateElderDropdowns();
         }
     },
 
@@ -960,13 +980,13 @@ const logic = {
 
     deleteActivity(id) {
         if (confirm('確定刪除？ / Delete?')) {
+            state.activities = state.activities.filter(a => a.id !== id);
             if (isCloud) {
                 cloudUpdate({ [`activities/${id}`]: null });
             } else {
-                state.activities = state.activities.filter(a => a.id !== id);
                 saveStateLocal();
-                ui.renderActivities();
             }
+            ui.renderActivities();
         }
     },
 
@@ -993,13 +1013,13 @@ const logic = {
 
     deleteReward(id) {
         if (confirm('確定刪除？ / Delete?')) {
+            state.rewards = state.rewards.filter(r => r.id !== id);
             if (isCloud) {
                 cloudUpdate({ [`rewards/${id}`]: null });
             } else {
-                state.rewards = state.rewards.filter(r => r.id !== id);
                 saveStateLocal();
-                ui.renderRewards();
             }
+            ui.renderRewards();
         }
     },
 
